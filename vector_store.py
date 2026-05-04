@@ -2,7 +2,6 @@ import logging
 
 import chromadb
 import numpy as np
-from chromadb import EmbeddingFunction, Embeddings
 from sklearn.feature_extraction.text import HashingVectorizer
 
 from config import Config
@@ -11,40 +10,32 @@ from models import DocumentChunk
 logger = logging.getLogger(__name__)
 
 
-class _HashEmbedFn(EmbeddingFunction):
-    """Offline embedding via sklearn HashingVectorizer — no model download needed."""
-
-    def __init__(self, n_features: int = 512) -> None:
-        self._vec = HashingVectorizer(n_features=n_features, norm="l2", alternate_sign=False)
-
-    def __call__(self, input: list[str]) -> Embeddings:
-        return self._vec.transform(input).toarray().tolist()
-
-
 class VectorStore:
     def __init__(self) -> None:
         self.client = chromadb.PersistentClient(path=Config.DB_DIR)
-        self.embed_fn = _HashEmbedFn()
-        self.collection = self.client.get_or_create_collection(
-            name="documents",
-            embedding_function=self.embed_fn,
-        )
+        self._vec = HashingVectorizer(n_features=512, norm="l2", alternate_sign=False)
+        # chromadb 1.x: no embedding_function stored in collection
+        self.collection = self.client.get_or_create_collection(name="documents")
         logger.info(f"[VectorStore] Loaded. Total chunks: {self.collection.count()}")
+
+    def _embed(self, texts: list[str]) -> list[list[float]]:
+        return self._vec.transform(texts).toarray().tolist()
 
     def add(self, chunks: list[DocumentChunk]) -> None:
         if not chunks:
             return
-
+        texts = [c.content for c in chunks]
         self.collection.add(
             ids=[c.chunk_id for c in chunks],
-            documents=[c.content for c in chunks],
+            embeddings=self._embed(texts),
+            documents=texts,
             metadatas=[{"source": c.source} for c in chunks],
         )
         logger.info(f"[VectorStore] Added {len(chunks)} chunks. Total: {self.collection.count()}")
 
     def query(self, question: str) -> list[DocumentChunk]:
         results = self.collection.query(
-            query_texts=[question],
+            query_embeddings=self._embed([question]),
             n_results=min(Config.TOP_K, self.collection.count()),
         )
 
@@ -70,8 +61,5 @@ class VectorStore:
 
     def reset(self) -> None:
         self.client.delete_collection("documents")
-        self.collection = self.client.get_or_create_collection(
-            name="documents",
-            embedding_function=self.embed_fn,
-        )
+        self.collection = self.client.get_or_create_collection(name="documents")
         logger.info("[VectorStore] Database cleared.")
