@@ -1,0 +1,12 @@
+services:
+  rag-qa:
+    build: .
+    ports:
+      - "8501:8501"
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-opus-4-7}
+      - DB_DIR=/app/data/vector_db
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
