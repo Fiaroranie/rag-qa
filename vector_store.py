@@ -12,9 +12,11 @@ logger = logging.getLogger(__name__)
 
 class VectorStore:
     def __init__(self) -> None:
-        self.client = chromadb.PersistentClient(path=Config.DB_DIR)
+        try:
+            self.client = chromadb.PersistentClient(path=Config.DB_DIR)
+        except Exception:
+            self.client = chromadb.EphemeralClient()
         self._vec = HashingVectorizer(n_features=512, norm="l2", alternate_sign=False)
-        # chromadb 1.x: no embedding_function stored in collection
         self.collection = self.client.get_or_create_collection(name="documents")
         logger.info(f"[VectorStore] Loaded. Total chunks: {self.collection.count()}")
 
